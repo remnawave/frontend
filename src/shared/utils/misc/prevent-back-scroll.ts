@@ -12,8 +12,12 @@ function findScrollableParent(el: Element | null, horizontal: boolean): Element 
     return null
 }
 
+function isMostlyVertical(event: WheelEvent): boolean {
+    return Math.abs(event.deltaX) <= Math.abs(event.deltaY)
+}
+
 export function preventBackScroll(event: WheelEvent): void {
-    if (event.deltaX === 0) {
+    if (isMostlyVertical(event)) {
         return
     }
     event.preventDefault()
@@ -21,7 +25,7 @@ export function preventBackScroll(event: WheelEvent): void {
 }
 
 export function preventBackScrollTables(event: WheelEvent): void {
-    if (event.deltaX === 0) {
+    if (isMostlyVertical(event)) {
         return
     }
 
