@@ -5,6 +5,7 @@ import { TbPlus, TbRefresh } from 'react-icons/tb'
 import { useNavigate } from 'react-router'
 
 import { showModal } from '@shared/_modals/show-modal'
+import { SnippetsActionIcon } from '@shared/_modals/snippets/snippets-action-icon'
 import { queryClient } from '@shared/api'
 import { QueryKeys, useGetSubscriptionTemplates } from '@shared/api/hooks'
 import { UniversalSpotlightActionIconShared } from '@shared/ui/universal-spotlight'
@@ -30,6 +31,8 @@ export const TemplatesHeaderActionButtonsFeature = (props: IProps) => {
     return (
         <Group grow preventGrowOverflow={false} wrap="wrap">
             <UniversalSpotlightActionIconShared />
+
+            {templateType === 'XRAY_JSON' && <SnippetsActionIcon catalog="client" />}
 
             <ActionIconGroup>
                 <Tooltip label={t('header-action-buttons.feature.update-templates')} withArrow>

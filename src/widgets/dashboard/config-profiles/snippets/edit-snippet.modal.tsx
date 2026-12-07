@@ -12,8 +12,8 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { queryClient } from '@shared/api'
-import { useSyncSnippet, useUpdateSnippet } from '@shared/api/hooks'
-import { QueryKeys } from '@shared/api/hooks/keys-factory'
+import { useSyncSnippet } from '@shared/api/hooks'
+import { SnippetCatalog, snippetCatalogs } from '@shared/api/hooks/snippets/snippet-catalogs'
 import { useModalEscapeGuard, usePseudoFullscreen } from '@shared/hooks'
 import { CodeEditor, editorClasses, EditorFooter, EditorStatusBar } from '@shared/ui/code-editor'
 import { CopyableFieldShared } from '@shared/ui/copyable-field/copyable-field'
@@ -26,11 +26,13 @@ import classes from './Snippets.module.css'
 export const EDIT_SNIPPET_MODAL_ID = 'edit-snippet-modal'
 
 interface IProps {
+    catalog?: SnippetCatalog
     snippet: UpdateSnippetCommand.Response['response']['snippets'][number]
 }
 
 export const EditSnippetModal = (props: IProps) => {
-    const { snippet } = props
+    const { catalog = 'node', snippet } = props
+    const { useUpdate, queryKey } = snippetCatalogs[catalog]
 
     const { i18n } = useTranslation()
 
@@ -40,10 +42,10 @@ export const EditSnippetModal = (props: IProps) => {
     useModalEscapeGuard(EDIT_SNIPPET_MODAL_ID, isFullscreen)
     const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
 
-    const { mutate: updateSnippet, isPending: isUpdating } = useUpdateSnippet({
+    const { mutate: updateSnippet, isPending: isUpdating } = useUpdate({
         mutationFns: {
             onSuccess: () => {
-                queryClient.refetchQueries({ queryKey: QueryKeys.snippets.getSnippets.queryKey })
+                queryClient.refetchQueries({ queryKey })
                 modals.close(EDIT_SNIPPET_MODAL_ID)
             }
         }
@@ -99,6 +101,7 @@ export const EditSnippetModal = (props: IProps) => {
             },
             {
                 onSuccess: () => {
+                    if (catalog === 'client') return
                     openConfirmSnippetSyncModal(() => {
                         syncSnippet({
                             variables: {

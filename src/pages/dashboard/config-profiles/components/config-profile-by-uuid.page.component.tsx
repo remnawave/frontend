@@ -1,11 +1,11 @@
-import { ActionIcon, ActionIconGroup, Group, Tooltip } from '@mantine/core'
+import { ActionIcon, Group } from '@mantine/core'
 import { GetConfigProfileByUuidCommand, GetSnippetsCommand } from '@remnawave/backend-contract'
 import { ConfigEditorWidget } from '@widgets/dashboard/config-profiles/config-editor/config-editor.widget'
 import { useTranslation } from 'react-i18next'
-import { TbArrowBackUp, TbCode, TbFile } from 'react-icons/tb'
+import { TbArrowBackUp, TbFile } from 'react-icons/tb'
 import { useNavigate } from 'react-router'
 
-import { showModal } from '@shared/_modals/show-modal'
+import { SnippetsActionIcon } from '@shared/_modals/snippets/snippets-action-icon'
 import { HelpActionIconShared } from '@shared/_modals/universal'
 import { OPEN_ENTITY, ROUTES } from '@shared/constants'
 import { CopyEntityLinkButton } from '@shared/ui'
@@ -42,18 +42,7 @@ export const ConfigProfileByUuidPageComponent = (props: Props) => {
 
                             <HelpActionIconShared hidden={false} screen="PAGE_CONFIG_PROFILES" />
 
-                            <ActionIconGroup>
-                                <Tooltip label={t('snippets.drawer.widget.snippets')} withArrow>
-                                    <ActionIcon
-                                        color="teal"
-                                        onClick={() => showModal('snippets_snippetsModal')}
-                                        size="input-md"
-                                        variant="soft"
-                                    >
-                                        <TbCode size="24px" />
-                                    </ActionIcon>
-                                </Tooltip>
-                            </ActionIconGroup>
+                            <SnippetsActionIcon />
 
                             <ActionIcon
                                 color="gray"
