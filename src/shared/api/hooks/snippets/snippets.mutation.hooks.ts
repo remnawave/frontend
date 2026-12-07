@@ -11,12 +11,14 @@ import {
 
 import { createMutationHook } from '../../tsq-helpers'
 
-const createUpdateHook = (endpoint: string) =>
+const createUpdateHook = (
+    command: typeof UpdateSnippetCommand | typeof UpdateClientXraySnippetCommand
+) =>
     createMutationHook({
-        endpoint,
-        bodySchema: UpdateSnippetCommand.RequestBodySchema,
-        responseSchema: UpdateSnippetCommand.ResponseSchema,
-        requestMethod: UpdateSnippetCommand.endpointDetails.REQUEST_METHOD,
+        endpoint: command.TSQ_url,
+        bodySchema: command.RequestBodySchema,
+        responseSchema: command.ResponseSchema,
+        requestMethod: command.endpointDetails.REQUEST_METHOD,
         rMutationParams: {
             onSuccess: () => {
                 notifications.show({
@@ -64,12 +66,14 @@ const createDeleteHook = (endpoint: string) =>
         }
     })
 
-const createCreateHook = (endpoint: string) =>
+const createCreateHook = (
+    command: typeof CreateSnippetCommand | typeof CreateClientXraySnippetCommand
+) =>
     createMutationHook({
-        endpoint,
-        responseSchema: CreateSnippetCommand.ResponseSchema,
-        bodySchema: CreateSnippetCommand.RequestBodySchema,
-        requestMethod: CreateSnippetCommand.endpointDetails.REQUEST_METHOD,
+        endpoint: command.TSQ_url,
+        responseSchema: command.ResponseSchema,
+        bodySchema: command.RequestBodySchema,
+        requestMethod: command.endpointDetails.REQUEST_METHOD,
         rMutationParams: {
             onSuccess: () => {
                 notifications.show({
@@ -91,13 +95,13 @@ const createCreateHook = (endpoint: string) =>
         }
     })
 
-export const useUpdateSnippet = createUpdateHook(UpdateSnippetCommand.TSQ_url)
+export const useUpdateSnippet = createUpdateHook(UpdateSnippetCommand)
 export const useDeleteSnippet = createDeleteHook(DeleteSnippetCommand.TSQ_url)
-export const useCreateSnippet = createCreateHook(CreateSnippetCommand.TSQ_url)
+export const useCreateSnippet = createCreateHook(CreateSnippetCommand)
 
-export const useUpdateClientXraySnippet = createUpdateHook(UpdateClientXraySnippetCommand.TSQ_url)
+export const useUpdateClientXraySnippet = createUpdateHook(UpdateClientXraySnippetCommand)
 export const useDeleteClientXraySnippet = createDeleteHook(DeleteClientXraySnippetCommand.TSQ_url)
-export const useCreateClientXraySnippet = createCreateHook(CreateClientXraySnippetCommand.TSQ_url)
+export const useCreateClientXraySnippet = createCreateHook(CreateClientXraySnippetCommand)
 
 export const useSyncSnippet = createMutationHook({
     endpoint: SyncSnippetCommand.TSQ_url,
