@@ -1,6 +1,7 @@
 import { Monaco } from '@monaco-editor/react'
 import {
     GetHostsCommand,
+    GetSnippetsCommand,
     SUBSCRIPTION_TEMPLATE_TYPE,
     TSubscriptionTemplateType
 } from '@remnawave/backend-contract'
@@ -10,6 +11,7 @@ import { configureMonacoYaml, MonacoYaml, MonacoYamlOptions, SchemasSettings } f
 import { app } from 'src/config'
 
 import { registerJsonSchema } from '@shared/utils/monaco/json-schema-registry'
+import { xraySnippetReference } from '@shared/utils/monaco/xray-snippet-reference'
 
 type Host = GetHostsCommand.Response['response'][number]
 
@@ -83,7 +85,8 @@ export const configureMonaco = async (
     monaco: Monaco,
     language: 'json' | 'yaml',
     hosts: GetHostsCommand.Response['response'],
-    templateType: TSubscriptionTemplateType
+    templateType: TSubscriptionTemplateType,
+    snippets: GetSnippetsCommand.Response['response']['snippets'] = []
 ) => {
     try {
         if (language === 'yaml') {
@@ -107,9 +110,38 @@ export const configureMonaco = async (
             const hostUuids = hosts.map((h) => h.uuid)
             const hostDescriptions = hosts.map(buildMarkdownDescription)
 
+            const snippet = xraySnippetReference(snippets)
             const schema = {
                 type: 'object',
                 properties: {
+                    ...(templateType === SUBSCRIPTION_TEMPLATE_TYPE.XRAY_JSON && {
+                        snippets: {
+                            title: 'Remnawave Snippets',
+                            markdownDescription:
+                                'Reference client snippets for root-level `dns`, `log`, or `geodata`. Sections already defined in this template take precedence.',
+                            type: 'array',
+                            items: { ...snippet, title: 'Snippet name' },
+                            minItems: 1
+                        },
+                        routing: {
+                            type: 'object',
+                            properties: {
+                                rules: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            snippet: {
+                                                ...snippet,
+                                                markdownDescription:
+                                                    'Insert the rules from a client snippet at this position.'
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }),
                     remnawave: {
                         type: 'object',
                         properties: {
@@ -273,9 +305,9 @@ export const configureMonaco = async (
             }
 
             registerJsonSchema({
-                fileMatch: ['subscription-template://*', getTemplateModelPath(templateType)],
+                fileMatch: [getTemplateModelPath(templateType)],
                 schema,
-                uri: 'https://subscription-template-schema.json'
+                uri: `https://subscription-template-schema.json/${templateType.toLowerCase()}`
             })
 
             if (templateType === SUBSCRIPTION_TEMPLATE_TYPE.SINGBOX) {

@@ -199,7 +199,8 @@ export function ConfigEditorWidget(props: IProps) {
                         )
                     }}
                     options={{
-                        stickyScroll: { enabled: false }
+                        stickyScroll: { enabled: false },
+                        wordBasedSuggestions: 'off'
                     }}
                     path="xray-config://*"
                     value={JSON.stringify(configProfile.config, null, 2)}

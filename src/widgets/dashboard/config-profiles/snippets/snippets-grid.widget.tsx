@@ -6,6 +6,7 @@ import { useMemo } from 'react'
 import { PiCheck, PiCopy } from 'react-icons/pi'
 import { TbBraces, TbCode, TbFolder, TbPencil, TbTrash } from 'react-icons/tb'
 
+import { SnippetCatalog } from '@shared/api/hooks/snippets/snippet-catalogs'
 import { EmptyPageLayout } from '@shared/ui/layouts/empty-page'
 import { buildTree, ITreeNode, ITreeRowContent, TreeBrowser } from '@shared/ui/tree-browser'
 
@@ -18,15 +19,16 @@ const countItems = (snippet: unknown) => (Array.isArray(snippet) ? snippet.lengt
 const getName = (snippet: TSnippet) => snippet.name
 
 interface IProps {
+    catalog: SnippetCatalog
     snippets: GetSnippetsCommand.Response['response'] | undefined
 }
 
 export const SnippetsGridWidget = (props: IProps) => {
-    const { snippets } = props
+    const { catalog, snippets } = props
 
     const tree = useMemo(() => buildTree(snippets?.snippets ?? [], getName), [snippets])
 
-    const { deletingName, handleDelete, handleEdit } = useSnippetActions()
+    const { deletingName, handleDelete, handleEdit } = useSnippetActions(catalog)
 
     if (!snippets || snippets.snippets.length === 0) {
         return <EmptyPageLayout icon={<TbCode size={32} />} />
