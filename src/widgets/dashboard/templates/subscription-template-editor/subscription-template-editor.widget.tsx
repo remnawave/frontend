@@ -1,13 +1,22 @@
 import type { editor } from 'monaco-editor'
 
+import {
+    RemoteTemplateSettingsFeature,
+    TEMPLATE_SOURCE_MODE,
+    TTemplateSourceMode
+} from '@features/dashboard/subscription-templates/remote-template-settings'
 import { TemplateEditorActionsFeature } from '@features/dashboard/subscription-templates/template-editor-actions'
 import { Box, Paper } from '@mantine/core'
 import { Monaco } from '@monaco-editor/react'
 import 'monaco-yaml/yaml.worker.js'
-import { GetHostsCommand, GetSubscriptionTemplateCommand } from '@remnawave/backend-contract'
+import {
+    GetHostsCommand,
+    GetSubscriptionTemplateCommand,
+    SUBSCRIPTION_TEMPLATE_TYPE
+} from '@remnawave/backend-contract'
 import { decode } from '@stablelib/base64'
 import clsx from 'clsx'
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { usePseudoFullscreen, useViewportFillHeight } from '@shared/hooks'
 import { fullscreenClasses, FullscreenToggleButton } from '@shared/ui'
@@ -27,8 +36,19 @@ interface Props {
 export function SubscriptionTemplateEditorWidget(props: Props) {
     const { editorType, hosts, template } = props
 
+    const [sourceMode, setSourceMode] = useState<TTemplateSourceMode>(() =>
+        template.remoteSource ? TEMPLATE_SOURCE_MODE.REMOTE : TEMPLATE_SOURCE_MODE.MANUAL
+    )
+    const isRemoteMode =
+        template.templateType === SUBSCRIPTION_TEMPLATE_TYPE.XRAY_JSON &&
+        sourceMode === TEMPLATE_SOURCE_MODE.REMOTE
+
     const { isFullscreen, toggle: toggleFullscreen } = usePseudoFullscreen()
-    const { containerRef: editorWrapperRef, footerRef } = useViewportFillHeight({
+    const {
+        containerRef: editorWrapperRef,
+        footerRef,
+        headerRef
+    } = useViewportFillHeight({
         enabled: !isFullscreen
     })
 
@@ -43,6 +63,16 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
         }
         return JSON.stringify(template.templateJson, null, 2)
     }
+
+    const serializedConfig = getConfig() || ''
+
+    // Reset any unsaved manual edits when switching into read-only Remote URL mode
+    useEffect(() => {
+        if (!isRemoteMode || !editorRef.current) return
+        if (editorRef.current.getValue() !== serializedConfig) {
+            editorRef.current.setValue(serializedConfig)
+        }
+    }, [isRemoteMode, serializedConfig])
 
     const handleEditorWillMount = (monaco: Monaco) => {
         configureMonaco(monaco, editorType, hosts, template.templateType)
@@ -66,6 +96,14 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
 
     return (
         <Box className={clsx(styles.container, isFullscreen && fullscreenClasses.overlay)}>
+            <Box display={isFullscreen ? 'none' : undefined} ref={headerRef}>
+                <RemoteTemplateSettingsFeature
+                    mode={sourceMode}
+                    onModeChange={setSourceMode}
+                    template={template}
+                />
+            </Box>
+
             <Paper
                 className={clsx(
                     styles.editorWrapper,
@@ -93,6 +131,7 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
                     defaultLanguage={editorType}
                     onMount={handleEditorDidMount}
                     options={{
+                        readOnly: isRemoteMode,
                         renderValidationDecorations: 'on',
                         quickSuggestions: {
                             strings: true,
@@ -101,7 +140,7 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
                         }
                     }}
                     path={getTemplateModelPath(template.templateType)}
-                    value={getConfig() || ''}
+                    value={serializedConfig}
                 />
             </Paper>
 
@@ -117,6 +156,7 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
                     <TemplateEditorActionsFeature
                         editorRef={editorRef}
                         editorType={editorType}
+                        isRemoteMode={isRemoteMode}
                         template={template}
                     />
                 </EditorFooter>

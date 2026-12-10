@@ -27,11 +27,12 @@ import classes from './template-editor-actions.module.css'
 interface Props {
     editorRef: RefObject<editor.IStandaloneCodeEditor | null>
     editorType: 'json' | 'yaml'
+    isRemoteMode?: boolean
     template: GetSubscriptionTemplateCommand.Response['response']
 }
 
 export function TemplateEditorActionsFeature(props: Props) {
-    const { editorRef, editorType, template } = props
+    const { editorRef, editorType, isRemoteMode = false, template } = props
     const { t } = useTranslation()
 
     const isMobile = useIsMobile()
@@ -57,6 +58,7 @@ export function TemplateEditorActionsFeature(props: Props) {
     })
 
     const handleSave = () => {
+        if (isRemoteMode) return
         if (!editorRef.current) return
         if (typeof editorRef.current !== 'object') return
         if (!('getValue' in editorRef.current)) return
@@ -98,6 +100,7 @@ export function TemplateEditorActionsFeature(props: Props) {
     }
 
     const formatDocument = () => {
+        if (isRemoteMode) return
         if (!editorRef.current) return
 
         editorRef.current.getAction('editor.action.formatDocument')?.run()
@@ -118,6 +121,7 @@ export function TemplateEditorActionsFeature(props: Props) {
     }
 
     const handleCut = () => {
+        if (isRemoteMode) return
         if (!editorRef.current) return
 
         const selection = editorRef.current.getSelection()
@@ -131,6 +135,7 @@ export function TemplateEditorActionsFeature(props: Props) {
     }
 
     const handlePaste = () => {
+        if (isRemoteMode) return
         if (!editorRef.current) return
 
         const position = editorRef.current.getPosition()
@@ -156,6 +161,7 @@ export function TemplateEditorActionsFeature(props: Props) {
         <Group grow={isMobile} preventGrowOverflow={false} wrap="wrap">
             <Button
                 color="teal"
+                disabled={isRemoteMode}
                 leftSection={<PiFloppyDisk size={16} />}
                 loading={isUpdating}
                 onClick={handleSave}
@@ -198,11 +204,16 @@ export function TemplateEditorActionsFeature(props: Props) {
                             {t('common.action.select-all')}
                         </Menu.Item>
 
-                        <Menu.Item leftSection={<TbCut size={14} />} onClick={handleCut}>
+                        <Menu.Item
+                            disabled={isRemoteMode}
+                            leftSection={<TbCut size={14} />}
+                            onClick={handleCut}
+                        >
                             {t('config-editor-actions.feature.cut-selection')}
                         </Menu.Item>
 
                         <Menu.Item
+                            disabled={isRemoteMode}
                             leftSection={<TbClipboardText size={14} />}
                             onClick={handlePaste}
                         >
@@ -212,8 +223,11 @@ export function TemplateEditorActionsFeature(props: Props) {
                         <Menu.Divider />
 
                         <Menu.Item
+                            disabled={isRemoteMode}
                             leftSection={<TbDownload size={14} />}
-                            onClick={openDownloadModal}
+                            onClick={() => {
+                                if (!isRemoteMode) openDownloadModal()
+                            }}
                         >
                             {t('common.action.load-from-github')}
                         </Menu.Item>
@@ -222,6 +236,7 @@ export function TemplateEditorActionsFeature(props: Props) {
 
                 <Button
                     className={classes.centeredButton}
+                    disabled={isRemoteMode}
                     leftSection={<PiCheckSquareOffset size={16} />}
                     onClick={formatDocument}
                     variant="default"
