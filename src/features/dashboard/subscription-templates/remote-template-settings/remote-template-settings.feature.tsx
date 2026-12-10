@@ -324,53 +324,32 @@ export function RemoteTemplateSettingsFeature(props: RemoteTemplateSettingsProps
                                     </Badge>
                                 </Group>
 
-                                <Text c="dimmed" size="xs">
-                                    {t('remote-template.last-checked')}:{' '}
-                                    <Text
-                                        component="span"
-                                        c="var(--mantine-color-text)"
-                                        fw={500}
-                                        size="xs"
-                                    >
-                                        {formatTimestamp(remoteStatus.lastCheckedAt)}
+                                {(
+                                    [
+                                        [
+                                            'remote-template.last-checked',
+                                            remoteStatus.lastCheckedAt
+                                        ],
+                                        ['remote-template.last-synced', remoteStatus.lastSyncedAt],
+                                        [
+                                            'remote-template.last-updated',
+                                            remoteStatus.lastContentUpdatedAt
+                                        ],
+                                        ['remote-template.next-sync', remoteStatus.nextSyncAt]
+                                    ] as const
+                                ).map(([labelKey, timestamp]) => (
+                                    <Text c="dimmed" key={labelKey} size="xs">
+                                        {t(labelKey)}:{' '}
+                                        <Text
+                                            c="var(--mantine-color-text)"
+                                            component="span"
+                                            fw={500}
+                                            size="xs"
+                                        >
+                                            {formatTimestamp(timestamp)}
+                                        </Text>
                                     </Text>
-                                </Text>
-
-                                <Text c="dimmed" size="xs">
-                                    {t('remote-template.last-synced')}:{' '}
-                                    <Text
-                                        component="span"
-                                        c="var(--mantine-color-text)"
-                                        fw={500}
-                                        size="xs"
-                                    >
-                                        {formatTimestamp(remoteStatus.lastSyncedAt)}
-                                    </Text>
-                                </Text>
-
-                                <Text c="dimmed" size="xs">
-                                    {t('remote-template.last-updated')}:{' '}
-                                    <Text
-                                        component="span"
-                                        c="var(--mantine-color-text)"
-                                        fw={500}
-                                        size="xs"
-                                    >
-                                        {formatTimestamp(remoteStatus.lastContentUpdatedAt)}
-                                    </Text>
-                                </Text>
-
-                                <Text c="dimmed" size="xs">
-                                    {t('remote-template.next-sync')}:{' '}
-                                    <Text
-                                        component="span"
-                                        c="var(--mantine-color-text)"
-                                        fw={500}
-                                        size="xs"
-                                    >
-                                        {formatTimestamp(remoteStatus.nextSyncAt)}
-                                    </Text>
-                                </Text>
+                                ))}
                             </SimpleGrid>
                         )}
 
