@@ -1,11 +1,107 @@
-import { REMOTE_TEMPLATE_SYNC_STATUS, TRemoteTemplateSyncStatus } from '@remnawave/backend-contract'
+import {
+    GetSubscriptionTemplateCommand,
+    REMOTE_TEMPLATE_SYNC_STATUS,
+    REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES,
+    TRemoteTemplateSyncStatus
+} from '@remnawave/backend-contract'
 
 export const TEMPLATE_SOURCE_MODE = {
     MANUAL: 'manual',
     REMOTE: 'remote'
 } as const
 
-export type TTemplateSourceMode = (typeof TEMPLATE_SOURCE_MODE)[keyof typeof TEMPLATE_SOURCE_MODE]
+type SavedRemoteSource = GetSubscriptionTemplateCommand.Response['response']['remoteSource']
+
+interface DraftField<T> {
+    base: T | null
+    value: T
+}
+
+interface RemoteTemplateFields {
+    intervalMinutes: number
+    url: string
+}
+
+export type RemoteTemplateDraft = {
+    [K in keyof RemoteTemplateFields]?: DraftField<RemoteTemplateFields[K]>
+} & { enableRemote?: true }
+
+export function setRemoteTemplateDraftField<K extends keyof RemoteTemplateFields>(
+    draft: RemoteTemplateDraft,
+    field: K,
+    saved: RemoteTemplateFields[K] | null,
+    value: RemoteTemplateFields[K]
+): RemoteTemplateDraft {
+    return { ...draft, [field]: { base: draft[field] ? draft[field].base : saved, value } }
+}
+
+export function discardRemoteTemplateConflicts(
+    source: SavedRemoteSource,
+    draft: RemoteTemplateDraft
+): RemoteTemplateDraft {
+    return {
+        ...draft,
+        url: draft.url?.base === (source?.url ?? null) ? draft.url : undefined,
+        intervalMinutes:
+            draft.intervalMinutes?.base === (source?.updateIntervalMinutes ?? null)
+                ? draft.intervalMinutes
+                : undefined
+    }
+}
+
+export function getRemoteTemplateEditorState(
+    source: SavedRemoteSource,
+    draft: RemoteTemplateDraft,
+    status?: TRemoteTemplateSyncStatus | null
+) {
+    const savedUrl = source?.url ?? null
+    const savedInterval = source?.updateIntervalMinutes ?? null
+    const urlDraft =
+        draft.url?.value.trim() === (savedUrl ?? '') && (source !== null || draft.url.base === null)
+            ? undefined
+            : draft.url
+    const intervalDraft =
+        draft.intervalMinutes?.value ===
+            (savedInterval ?? REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES.DEFAULT) &&
+        (source !== null || draft.intervalMinutes.base === null)
+            ? undefined
+            : draft.intervalMinutes
+    const enableRemote = source ? undefined : draft.enableRemote
+
+    // Once a value is saved, a later poll must not bring its old draft back.
+    const nextDraft =
+        urlDraft === draft.url &&
+        intervalDraft === draft.intervalMinutes &&
+        enableRemote === draft.enableRemote
+            ? draft
+            : { url: urlDraft, intervalMinutes: intervalDraft, enableRemote }
+    const isRemoteMode = source !== null || enableRemote === true
+    const hasFieldEdits = urlDraft !== undefined || intervalDraft !== undefined
+    const hasUnsavedChanges = hasFieldEdits || enableRemote === true
+    const hasConflicts =
+        (urlDraft !== undefined && urlDraft.base !== savedUrl) ||
+        (intervalDraft !== undefined && intervalDraft.base !== savedInterval)
+
+    return {
+        draft: nextDraft,
+        isRemoteMode,
+        url: urlDraft?.value ?? savedUrl ?? '',
+        intervalMinutes:
+            intervalDraft?.value ??
+            savedInterval ??
+            REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES.DEFAULT,
+        hasUnsavedChanges,
+        hasConflicts,
+        canSave: isRemoteMode && hasUnsavedChanges && !hasConflicts,
+        canSync: canTriggerManualSync({
+            hasSavedRemoteSource: source !== null,
+            hasUnsavedChanges,
+            isSaving: false,
+            isSyncing: false,
+            status
+        })
+    }
+}
 
 export type RemoteUrlClientValidationError =
     | 'url-required'

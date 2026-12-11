@@ -1,9 +1,9 @@
 import type { editor } from 'monaco-editor'
 
 import {
-    RemoteTemplateSettingsFeature,
-    TEMPLATE_SOURCE_MODE,
-    TTemplateSourceMode
+    getRemoteTemplateEditorState,
+    RemoteTemplateDraft,
+    RemoteTemplateSettingsFeature
 } from '@features/dashboard/subscription-templates/remote-template-settings'
 import { TemplateEditorActionsFeature } from '@features/dashboard/subscription-templates/template-editor-actions'
 import { Box, Paper } from '@mantine/core'
@@ -36,12 +36,17 @@ interface Props {
 export function SubscriptionTemplateEditorWidget(props: Props) {
     const { editorType, hosts, template } = props
 
-    const [sourceMode, setSourceMode] = useState<TTemplateSourceMode>(() =>
-        template.remoteSource ? TEMPLATE_SOURCE_MODE.REMOTE : TEMPLATE_SOURCE_MODE.MANUAL
+    const [remoteDraft, setRemoteDraft] = useState<RemoteTemplateDraft>({})
+    const remoteEditor = getRemoteTemplateEditorState(
+        template.remoteSource,
+        remoteDraft,
+        template.remoteStatus?.status
     )
+    if (remoteEditor.draft !== remoteDraft) {
+        setRemoteDraft(remoteEditor.draft)
+    }
     const isRemoteMode =
-        template.templateType === SUBSCRIPTION_TEMPLATE_TYPE.XRAY_JSON &&
-        sourceMode === TEMPLATE_SOURCE_MODE.REMOTE
+        template.templateType === SUBSCRIPTION_TEMPLATE_TYPE.XRAY_JSON && remoteEditor.isRemoteMode
 
     const { isFullscreen, toggle: toggleFullscreen } = usePseudoFullscreen()
     const {
@@ -98,8 +103,8 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
         <Box className={clsx(styles.container, isFullscreen && fullscreenClasses.overlay)}>
             <Box display={isFullscreen ? 'none' : undefined} ref={headerRef}>
                 <RemoteTemplateSettingsFeature
-                    mode={sourceMode}
-                    onModeChange={setSourceMode}
+                    editorState={remoteEditor}
+                    onDraftChange={setRemoteDraft}
                     template={template}
                 />
             </Box>

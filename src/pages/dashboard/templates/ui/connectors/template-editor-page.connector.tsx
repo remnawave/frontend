@@ -36,7 +36,9 @@ export function TemplateEditorPageConnector() {
                 ) {
                     return sToMs(5)
                 }
-                return false
+                return data?.templateType === SUBSCRIPTION_TEMPLATE_TYPE.XRAY_JSON
+                    ? sToMs(30)
+                    : false
             }
         }
     })

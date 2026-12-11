@@ -3,7 +3,10 @@ import type { editor } from 'monaco-editor'
 import { ActionIcon, Button, Group, Menu } from '@mantine/core'
 import { useClipboard, useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { GetSubscriptionTemplateCommand } from '@remnawave/backend-contract'
+import {
+    GetSubscriptionTemplateCommand,
+    SUBSCRIPTION_TEMPLATE_TYPE
+} from '@remnawave/backend-contract'
 import { encode } from '@stablelib/base64'
 import { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -42,11 +45,15 @@ export function TemplateEditorActionsFeature(props: Props) {
     const { mutate: updateConfig, isPending: isUpdating } = useUpdateSubscriptionTemplate({
         mutationFns: {
             onSuccess: (data) => {
-                queryClient.setQueryData(
-                    QueryKeys.subscriptionTemplate.getSubscriptionTemplate({ uuid: template.uuid })
-                        .queryKey,
-                    data
-                )
+                const { queryKey } = QueryKeys.subscriptionTemplate.getSubscriptionTemplate({
+                    uuid: template.uuid
+                })
+                if (template.templateType === SUBSCRIPTION_TEMPLATE_TYPE.XRAY_JSON) {
+                    // Remote mode may have changed while the manual save was in flight.
+                    void queryClient.invalidateQueries({ queryKey, exact: true })
+                } else {
+                    queryClient.setQueryData(queryKey, data)
+                }
             }
         }
     })

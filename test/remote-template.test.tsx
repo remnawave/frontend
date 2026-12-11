@@ -1,8 +1,10 @@
 import {
     canTriggerManualSync,
+    discardRemoteTemplateConflicts,
     getRemoteStatusMeta,
+    getRemoteTemplateEditorState,
+    setRemoteTemplateDraftField,
     RemoteTemplateSettingsFeature,
-    TEMPLATE_SOURCE_MODE,
     validateRemoteTemplateUrlClient
 } from '@features/dashboard/subscription-templates/remote-template-settings'
 import { TemplateEditorActionsFeature } from '@features/dashboard/subscription-templates/template-editor-actions'
@@ -10,6 +12,7 @@ import { MantineProvider } from '@mantine/core'
 import {
     GetSubscriptionTemplateCommand,
     REMOTE_TEMPLATE_SYNC_STATUS,
+    REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES,
     SUBSCRIPTION_TEMPLATE_TYPE,
     SyncSubscriptionTemplateCommand,
     UpdateSubscriptionTemplateCommand
@@ -240,8 +243,8 @@ describe('Remote subscription template frontend utils and components', () => {
     it('renders RemoteTemplateSettingsFeature across all 4 statuses, custom intervals, mobile layout, and hides for non-XRAY types', () => {
         const manualHtml = renderWithProviders(
             createElement(RemoteTemplateSettingsFeature, {
-                mode: TEMPLATE_SOURCE_MODE.MANUAL,
-                onModeChange: () => {},
+                editorState: getRemoteTemplateEditorState(null, {}),
+                onDraftChange: () => {},
                 template: makeTemplate()
             })
         )
@@ -255,27 +258,28 @@ describe('Remote subscription template frontend utils and components', () => {
             [REMOTE_TEMPLATE_SYNC_STATUS.SYNCHRONIZED, 'Synchronized'],
             [REMOTE_TEMPLATE_SYNC_STATUS.FAILED, 'Failed']
         ] as const) {
+            const template = makeTemplate({
+                remoteSource: {
+                    url: 'https://github.com/DigneZzZ/routing/blob/main/v2ray/config-mobile.json',
+                    updateIntervalMinutes: 45
+                },
+                remoteStatus: {
+                    status,
+                    lastCheckedAt: null,
+                    lastSyncedAt: null,
+                    lastContentUpdatedAt: null,
+                    nextSyncAt: '2026-12-10T18:00:00.000Z',
+                    lastError:
+                        status === REMOTE_TEMPLATE_SYNC_STATUS.FAILED
+                            ? 'Remote server responded with HTTP 404'
+                            : null
+                }
+            })
             const html = renderWithProviders(
                 createElement(RemoteTemplateSettingsFeature, {
-                    mode: TEMPLATE_SOURCE_MODE.REMOTE,
-                    onModeChange: () => {},
-                    template: makeTemplate({
-                        remoteSource: {
-                            url: 'https://github.com/DigneZzZ/routing/blob/main/v2ray/config-mobile.json',
-                            updateIntervalMinutes: 45
-                        },
-                        remoteStatus: {
-                            status,
-                            lastCheckedAt: null,
-                            lastSyncedAt: null,
-                            lastContentUpdatedAt: null,
-                            nextSyncAt: '2026-12-10T18:00:00.000Z',
-                            lastError:
-                                status === REMOTE_TEMPLATE_SYNC_STATUS.FAILED
-                                    ? 'Remote server responded with HTTP 404'
-                                    : null
-                        }
-                    })
+                    editorState: getRemoteTemplateEditorState(template.remoteSource, {}, status),
+                    onDraftChange: () => {},
+                    template
                 }),
                 true
             )
@@ -290,8 +294,8 @@ describe('Remote subscription template frontend utils and components', () => {
 
         const singboxHtml = renderWithProviders(
             createElement(RemoteTemplateSettingsFeature, {
-                mode: TEMPLATE_SOURCE_MODE.MANUAL,
-                onModeChange: () => {},
+                editorState: getRemoteTemplateEditorState(null, {}),
+                onDraftChange: () => {},
                 template: makeTemplate({ templateType: SUBSCRIPTION_TEMPLATE_TYPE.SINGBOX })
             })
         )
@@ -361,5 +365,135 @@ describe('Remote subscription template frontend utils and components', () => {
             })
         )
         assert.doesNotMatch(manualCardHtml, /Remote/)
+    })
+})
+
+describe('Remote template editor state transitions', () => {
+    const saved = { url: 'https://example.com/a.json', updateIntervalMinutes: 60 }
+    const otherUrl = 'https://example.com/b.json'
+    const draftUrl = 'https://example.com/local.json'
+
+    it('follows polled URL and interval changes without inventing drafts', () => {
+        let state = getRemoteTemplateEditorState(saved, {})
+        state = getRemoteTemplateEditorState({ ...saved, url: otherUrl }, state.draft)
+        assert.equal(state.url, otherUrl)
+        assert.equal(state.intervalMinutes, 60)
+        assert.equal(state.hasUnsavedChanges, false)
+        state = getRemoteTemplateEditorState(
+            { url: otherUrl, updateIntervalMinutes: 360 },
+            state.draft
+        )
+        assert.equal(state.intervalMinutes, 360)
+        assert.equal(state.canSave, false)
+        assert.equal(state.canSync, true)
+    })
+
+    it('combines a local URL with the latest saved interval', () => {
+        const draft = setRemoteTemplateDraftField({}, 'url', saved.url, draftUrl)
+        const state = getRemoteTemplateEditorState({ ...saved, updateIntervalMinutes: 360 }, draft)
+        assert.equal(state.url, draftUrl)
+        assert.equal(state.intervalMinutes, 360)
+        assert.equal(state.canSave, true)
+        assert.equal(state.canSync, false)
+    })
+
+    it('combines a local interval with the latest saved URL', () => {
+        const draft = setRemoteTemplateDraftField({}, 'intervalMinutes', 60, 360)
+        const state = getRemoteTemplateEditorState({ ...saved, url: otherUrl }, draft)
+        assert.equal(state.url, otherUrl)
+        assert.equal(state.intervalMinutes, 360)
+        assert.equal(state.canSave, true)
+    })
+
+    it('blocks saving a same-field conflict until the user accepts the saved value', () => {
+        const draft = setRemoteTemplateDraftField({}, 'url', saved.url, draftUrl)
+        const both = setRemoteTemplateDraftField(draft, 'intervalMinutes', 60, 360)
+        const polled = { ...saved, url: otherUrl }
+        const state = getRemoteTemplateEditorState(polled, both)
+        assert.equal(state.url, draftUrl)
+        assert.equal(state.hasConflicts, true)
+        assert.equal(state.canSave, false)
+        assert.equal(state.canSync, false)
+        const resolved = getRemoteTemplateEditorState(
+            polled,
+            discardRemoteTemplateConflicts(polled, state.draft)
+        )
+        assert.equal(resolved.url, otherUrl)
+        assert.equal(resolved.intervalMinutes, 360)
+        assert.equal(resolved.canSave, true)
+    })
+
+    it('detects an interval conflict and keeps the original edit base while typing', () => {
+        const draft = setRemoteTemplateDraftField({}, 'intervalMinutes', 60, 360)
+        const polled = { ...saved, updateIntervalMinutes: 720 }
+        const updated = setRemoteTemplateDraftField(draft, 'intervalMinutes', 720, 1440)
+        const state = getRemoteTemplateEditorState(polled, updated)
+        assert.equal(state.intervalMinutes, 1440)
+        assert.equal(state.canSave, false)
+        assert.equal(state.hasConflicts, true)
+    })
+
+    it('switches editor read-only state on remote disable and enable and retains edits', () => {
+        const draft = setRemoteTemplateDraftField({}, 'url', saved.url, draftUrl)
+        const previous = getRemoteTemplateEditorState(saved, draft)
+        const manual = getRemoteTemplateEditorState(null, previous.draft)
+        assert.equal(previous.isRemoteMode, true)
+        assert.equal(manual.isRemoteMode, false)
+        assert.equal(manual.canSave, false)
+        assert.equal(manual.canSync, false)
+        const enabled = getRemoteTemplateEditorState(saved, manual.draft)
+        assert.equal(enabled.isRemoteMode, true)
+        assert.equal(enabled.url, draftUrl)
+        assert.equal(enabled.canSave, true)
+    })
+
+    it('retains a real interval edit to the default when another admin turns Remote URL off', () => {
+        const defaultInterval = REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES.DEFAULT
+        const remote = { ...saved, updateIntervalMinutes: defaultInterval === 60 ? 360 : 60 }
+        const draft = setRemoteTemplateDraftField(
+            {},
+            'intervalMinutes',
+            remote.updateIntervalMinutes,
+            defaultInterval
+        )
+        const manual = getRemoteTemplateEditorState(null, draft)
+        assert.equal(manual.isRemoteMode, false)
+        assert.equal(manual.hasUnsavedChanges, true)
+        const enabled = getRemoteTemplateEditorState(remote, manual.draft)
+        assert.equal(enabled.intervalMinutes, defaultInterval)
+        assert.equal(enabled.canSave, true)
+    })
+
+    it('keeps unsaved local Remote URL mode through polling and consumes it on enable', () => {
+        const selected = getRemoteTemplateEditorState(null, { enableRemote: true })
+        const draft = setRemoteTemplateDraftField(selected.draft, 'url', null, draftUrl)
+        const polled = getRemoteTemplateEditorState(null, draft)
+        assert.equal(polled.isRemoteMode, true)
+        assert.equal(polled.url, draftUrl)
+        assert.equal(polled.canSync, false)
+        const enabled = getRemoteTemplateEditorState(saved, polled.draft)
+        assert.equal(enabled.isRemoteMode, true)
+        assert.equal(enabled.canSave, false)
+        assert.equal(enabled.hasConflicts, true)
+        assert.equal(getRemoteTemplateEditorState(null, enabled.draft).isRemoteMode, false)
+    })
+
+    it('clears matching drafts on a successful save without resurrecting them on later polls', () => {
+        const draft = setRemoteTemplateDraftField({}, 'url', saved.url, draftUrl)
+        const unchanged = getRemoteTemplateEditorState({ ...saved }, draft)
+        assert.equal(unchanged.draft, draft)
+        assert.equal(unchanged.hasUnsavedChanges, true)
+        const persisted = getRemoteTemplateEditorState({ ...saved, url: draftUrl }, unchanged.draft)
+        assert.equal(persisted.hasUnsavedChanges, false)
+        assert.equal(persisted.canSave, false)
+        assert.equal(persisted.canSync, true)
+        const later = getRemoteTemplateEditorState(saved, persisted.draft)
+        assert.equal(later.url, saved.url)
+        assert.equal(later.canSave, false)
+        assert.equal(
+            getRemoteTemplateEditorState(saved, later.draft, REMOTE_TEMPLATE_SYNC_STATUS.SYNCING)
+                .canSync,
+            false
+        )
     })
 })

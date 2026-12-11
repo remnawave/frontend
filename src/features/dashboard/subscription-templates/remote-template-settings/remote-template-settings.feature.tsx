@@ -20,12 +20,12 @@ import {
     REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES,
     SUBSCRIPTION_TEMPLATE_TYPE
 } from '@remnawave/backend-contract'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PiFloppyDisk } from 'react-icons/pi'
 import { TbAlertTriangle, TbRefresh, TbShieldLock } from 'react-icons/tb'
 
-import { queryClient } from '@shared/api'
 import {
     QueryKeys,
     useSyncSubscriptionTemplate,
@@ -34,16 +34,18 @@ import {
 import { formatTimeUtil } from '@shared/utils/time-utils'
 
 import {
-    canTriggerManualSync,
+    discardRemoteTemplateConflicts,
+    getRemoteTemplateEditorState,
     getRemoteStatusMeta,
     TEMPLATE_SOURCE_MODE,
-    TTemplateSourceMode,
+    RemoteTemplateDraft,
+    setRemoteTemplateDraftField,
     validateRemoteTemplateUrlClient
 } from './remote-template.utils'
 
 interface RemoteTemplateSettingsProps {
-    mode: TTemplateSourceMode
-    onModeChange: (mode: TTemplateSourceMode) => void
+    editorState: ReturnType<typeof getRemoteTemplateEditorState>
+    onDraftChange: (draft: RemoteTemplateDraft) => void
     template: GetSubscriptionTemplateCommand.Response['response']
 }
 
@@ -62,158 +64,154 @@ const INTERVAL_LABEL_KEYS: Record<
     1440: 'remote-template.interval-24h'
 }
 
-function updateTemplateCaches(data: GetSubscriptionTemplateCommand.Response['response']) {
-    queryClient.setQueryData(
-        QueryKeys.subscriptionTemplate.getSubscriptionTemplate({ uuid: data.uuid }).queryKey,
-        data
-    )
-    queryClient.invalidateQueries({
-        queryKey: QueryKeys.subscriptionTemplate.getSubscriptionTemplates.queryKey
-    })
-}
+type RemoteAction = 'disable' | 'save' | 'sync'
 
 export function RemoteTemplateSettingsFeature(props: RemoteTemplateSettingsProps) {
-    const { mode, onModeChange, template } = props
+    const { editorState, onDraftChange, template } = props
     const { i18n, t } = useTranslation()
-
-    const savedUrl = template.remoteSource?.url ?? ''
-    const savedInterval =
-        template.remoteSource?.updateIntervalMinutes ??
-        REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES.DEFAULT
-
-    const [url, setUrl] = useState(savedUrl)
-    const [intervalMinutes, setIntervalMinutes] = useState<string>(String(savedInterval))
-    const [urlError, setUrlError] = useState<string | null>(null)
-
-    const { mutate: saveRemoteConfig, isPending: isSaving } = useUpdateSubscriptionTemplate({
-        mutationFns: {
-            onSuccess: (data) => {
-                updateTemplateCaches(data)
-                setUrl(data.remoteSource?.url ?? '')
-                setIntervalMinutes(
-                    String(
-                        data.remoteSource?.updateIntervalMinutes ??
-                            REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES.DEFAULT
-                    )
-                )
-                setUrlError(null)
-            }
-        }
-    })
-
-    const { mutate: disableRemoteMode, isPending: isSwitchingToManual } =
-        useUpdateSubscriptionTemplate({
-            mutationFns: {
-                onSuccess: (data) => {
-                    updateTemplateCaches(data)
-                    setUrl('')
-                    setIntervalMinutes(String(REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES.DEFAULT))
-                    setUrlError(null)
-                    onModeChange(TEMPLATE_SOURCE_MODE.MANUAL)
-                }
-            }
-        })
-
-    const { mutate: syncTemplate, isPending: isSyncing } = useSyncSubscriptionTemplate({
-        mutationFns: {
-            onSuccess: (data) => {
-                updateTemplateCaches(data)
-                if (data.remoteStatus?.status === REMOTE_TEMPLATE_SYNC_STATUS.FAILED) {
-                    notifications.show({
-                        title: t('remote-template.sync-failed-title'),
-                        message: data.remoteStatus.lastError ?? t('common.message.error'),
-                        color: 'red'
-                    })
-                } else if (data.remoteStatus?.status === REMOTE_TEMPLATE_SYNC_STATUS.SYNCHRONIZED) {
-                    notifications.show({
-                        title: t('common.message.success'),
-                        message: t('remote-template.sync-success'),
-                        color: 'teal'
-                    })
-                }
-            }
-        }
-    })
+    const queryClient = useQueryClient()
+    const { draft, isRemoteMode, url, intervalMinutes, hasUnsavedChanges, hasConflicts } =
+        editorState
+    const source = template.remoteSource
+    const mode = isRemoteMode ? TEMPLATE_SOURCE_MODE.REMOTE : TEMPLATE_SOURCE_MODE.MANUAL
+    const [urlError, setUrlError] = useState<{ url: string; message: string } | null>(null)
+    const [action, setAction] = useState<RemoteAction | null>(null)
+    const { mutateAsync: updateTemplate } = useUpdateSubscriptionTemplate()
+    const { mutateAsync: syncTemplate } = useSyncSubscriptionTemplate()
 
     if (template.templateType !== SUBSCRIPTION_TEMPLATE_TYPE.XRAY_JSON) {
         return null
     }
 
-    const isBusy = isSwitchingToManual || isSaving || isSyncing
-    const parsedInterval = Number(intervalMinutes)
-    const hasUnsavedChanges =
-        url.trim() !== savedUrl ||
-        parsedInterval !== savedInterval ||
-        template.remoteSource === null
+    const isBusy = action !== null
+    const isSaving = action === 'save'
+    const isSyncing = action === 'sync'
+    const canSave = !isBusy && editorState.canSave
+    const canSync = !isBusy && editorState.canSync
 
     const intervalOptions = REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES.PRESETS.map((minutes) => ({
         value: String(minutes),
         label: t(INTERVAL_LABEL_KEYS[minutes])
     }))
-    if (!intervalOptions.some((opt) => opt.value === String(savedInterval))) {
+    if (!intervalOptions.some((opt) => opt.value === String(intervalMinutes))) {
         intervalOptions.unshift({
-            value: String(savedInterval),
-            label: `${savedInterval} min`
+            value: String(intervalMinutes),
+            label: `${intervalMinutes} min`
         })
     }
 
-    const handleModeChange = (nextValue: string) => {
-        if (isBusy) return
-        const nextMode = nextValue as TTemplateSourceMode
-        if (nextMode === mode) return
+    const runRemoteAction = async (nextAction: RemoteAction) => {
+        const { queryKey } = QueryKeys.subscriptionTemplate.getSubscriptionTemplate({
+            uuid: template.uuid
+        })
+        const query = { queryKey, exact: true } as const
+        setAction(nextAction)
+        try {
+            // The PATCH takes the whole source. Re-read it before combining it with the draft.
+            await queryClient.refetchQueries(query, { throwOnError: true })
+            const current = queryClient.getQueryData<typeof template>(queryKey)
+            if (!current || queryClient.getQueryState(queryKey)?.fetchStatus !== 'idle') return
 
-        if (nextMode === TEMPLATE_SOURCE_MODE.MANUAL && template.remoteSource !== null) {
-            disableRemoteMode({
-                variables: {
-                    uuid: template.uuid,
-                    remoteSource: null
+            const latestSource = current.remoteSource
+            const latestEditor = getRemoteTemplateEditorState(
+                latestSource,
+                draft,
+                current.remoteStatus?.status
+            )
+            const sourceChanged =
+                latestSource?.url !== source?.url ||
+                latestSource?.updateIntervalMinutes !== source?.updateIntervalMinutes
+            if (
+                (source === null) !== (latestSource === null) ||
+                (nextAction !== 'save' && sourceChanged)
+            ) {
+                notifications.show({
+                    color: 'yellow',
+                    message: t('remote-template.source-changed')
+                })
+                return
+            }
+            if (nextAction === 'save' && !latestEditor.canSave) return
+            if (nextAction === 'sync' && !latestEditor.canSync) return
+
+            try {
+                if (nextAction === 'sync') {
+                    const data = await syncTemplate({ route: { uuid: template.uuid } })
+                    if (data.remoteStatus?.status === REMOTE_TEMPLATE_SYNC_STATUS.FAILED) {
+                        notifications.show({
+                            title: t('remote-template.sync-failed-title'),
+                            message: data.remoteStatus.lastError ?? t('common.message.error'),
+                            color: 'red'
+                        })
+                    } else if (
+                        data.remoteStatus?.status === REMOTE_TEMPLATE_SYNC_STATUS.SYNCHRONIZED
+                    ) {
+                        notifications.show({
+                            title: t('common.message.success'),
+                            message: t('remote-template.sync-success'),
+                            color: 'teal'
+                        })
+                    }
+                } else {
+                    await updateTemplate({
+                        variables: {
+                            uuid: template.uuid,
+                            remoteSource:
+                                nextAction === 'disable'
+                                    ? null
+                                    : {
+                                          url: latestEditor.url.trim(),
+                                          updateIntervalMinutes: latestEditor.intervalMinutes
+                                      }
+                        }
+                    })
                 }
-            })
-            return
+            } finally {
+                // Refetch after the mutation, even on a write conflict. A mutation response can
+                // already be older than a completed poll, so don't write it to the detail cache.
+                void queryClient.invalidateQueries({
+                    queryKey: QueryKeys.subscriptionTemplate.getSubscriptionTemplates.queryKey
+                })
+                await queryClient.invalidateQueries({ ...query, refetchType: 'all' })
+            }
+            const refreshed = queryClient.getQueryState(queryKey)
+            if (
+                nextAction !== 'sync' &&
+                refreshed?.status === 'success' &&
+                refreshed.fetchStatus === 'idle'
+            ) {
+                onDraftChange({})
+                setUrlError(null)
+            }
+        } catch {
+            // The query and mutation hooks report request errors.
+        } finally {
+            setAction(null)
         }
+    }
 
-        onModeChange(nextMode)
+    const handleModeChange = (nextMode: string) => {
+        if (isBusy || nextMode === mode) return
+        setUrlError(null)
+
+        if (nextMode === TEMPLATE_SOURCE_MODE.REMOTE) {
+            onDraftChange({ ...draft, enableRemote: true })
+        } else if (source !== null) {
+            void runRemoteAction('disable')
+        } else {
+            onDraftChange({})
+        }
     }
 
     const handleSaveRemote = () => {
-        if (isBusy || !hasUnsavedChanges) return
+        if (!canSave) return
         const validation = validateRemoteTemplateUrlClient(url)
         if (!validation.valid) {
-            setUrlError(t(`remote-template.validation.${validation.errorKey}`))
+            setUrlError({ url, message: t(`remote-template.validation.${validation.errorKey}`) })
             return
         }
         setUrlError(null)
-
-        saveRemoteConfig({
-            variables: {
-                uuid: template.uuid,
-                remoteSource: {
-                    url: url.trim(),
-                    updateIntervalMinutes: Number.isFinite(parsedInterval)
-                        ? parsedInterval
-                        : REMOTE_TEMPLATE_UPDATE_INTERVAL_MINUTES.DEFAULT
-                }
-            }
-        })
-    }
-
-    const handleSyncNow = () => {
-        if (
-            isBusy ||
-            !canTriggerManualSync({
-                hasSavedRemoteSource: template.remoteSource !== null,
-                hasUnsavedChanges,
-                isSaving,
-                isSyncing,
-                status: template.remoteStatus?.status
-            })
-        ) {
-            return
-        }
-
-        syncTemplate({
-            route: { uuid: template.uuid }
-        })
+        void runRemoteAction('save')
     }
 
     const formatTimestamp = (iso: string | null | undefined) => {
@@ -232,15 +230,6 @@ export function RemoteTemplateSettingsFeature(props: RemoteTemplateSettingsProps
             : remoteStatus.status
         : null
     const statusMeta = displayStatus ? getRemoteStatusMeta(displayStatus) : null
-    const isSyncDisabled =
-        isSwitchingToManual ||
-        !canTriggerManualSync({
-            hasSavedRemoteSource: template.remoteSource !== null,
-            hasUnsavedChanges,
-            isSaving,
-            isSyncing,
-            status: remoteStatus?.status
-        })
 
     return (
         <Paper mb="sm" p="sm" withBorder>
@@ -268,7 +257,40 @@ export function RemoteTemplateSettingsFeature(props: RemoteTemplateSettingsProps
                     />
                 </Group>
 
-                {mode === TEMPLATE_SOURCE_MODE.REMOTE && (
+                {hasUnsavedChanges && (!isRemoteMode || hasConflicts) && (
+                    <Alert color="yellow" icon={<TbAlertTriangle size={18} />} variant="light">
+                        <Stack align="flex-start" gap="xs">
+                            <Text size="xs">
+                                {t(
+                                    isRemoteMode
+                                        ? 'remote-template.settings-conflict'
+                                        : 'remote-template.draft-in-manual'
+                                )}
+                            </Text>
+                            <Button
+                                disabled={isBusy}
+                                onClick={() => {
+                                    onDraftChange(
+                                        isRemoteMode
+                                            ? discardRemoteTemplateConflicts(source, draft)
+                                            : {}
+                                    )
+                                    setUrlError(null)
+                                }}
+                                size="compact-xs"
+                                variant="default"
+                            >
+                                {t(
+                                    isRemoteMode
+                                        ? 'remote-template.use-saved-values'
+                                        : 'remote-template.discard-draft'
+                                )}
+                            </Button>
+                        </Stack>
+                    </Alert>
+                )}
+
+                {isRemoteMode && (
                     <Stack gap="sm">
                         <Alert color="yellow" icon={<TbShieldLock size={18} />} variant="light">
                             <Text size="xs">{t('remote-template.security-warning')}</Text>
@@ -278,10 +300,17 @@ export function RemoteTemplateSettingsFeature(props: RemoteTemplateSettingsProps
                             <Grid.Col span={{ base: 12, sm: 8 }}>
                                 <TextInput
                                     disabled={isBusy}
-                                    error={urlError}
+                                    error={urlError?.url === url ? urlError.message : null}
                                     label={t('remote-template.url-label')}
                                     onChange={(event) => {
-                                        setUrl(event.currentTarget.value)
+                                        onDraftChange(
+                                            setRemoteTemplateDraftField(
+                                                draft,
+                                                'url',
+                                                source?.url ?? null,
+                                                event.currentTarget.value
+                                            )
+                                        )
                                         if (urlError) setUrlError(null)
                                     }}
                                     placeholder={t('remote-template.url-placeholder')}
@@ -296,9 +325,18 @@ export function RemoteTemplateSettingsFeature(props: RemoteTemplateSettingsProps
                                     disabled={isBusy}
                                     label={t('remote-template.interval-label')}
                                     onChange={(value) => {
-                                        if (value) setIntervalMinutes(value)
+                                        if (value) {
+                                            onDraftChange(
+                                                setRemoteTemplateDraftField(
+                                                    draft,
+                                                    'intervalMinutes',
+                                                    source?.updateIntervalMinutes ?? null,
+                                                    Number(value)
+                                                )
+                                            )
+                                        }
                                     }}
-                                    value={intervalMinutes}
+                                    value={String(intervalMinutes)}
                                 />
                             </Grid.Col>
                         </Grid>
@@ -368,10 +406,10 @@ export function RemoteTemplateSettingsFeature(props: RemoteTemplateSettingsProps
 
                             <Group gap="xs">
                                 <Button
-                                    disabled={isSyncDisabled}
+                                    disabled={!canSync}
                                     leftSection={<TbRefresh size={16} />}
                                     loading={isSyncing}
-                                    onClick={handleSyncNow}
+                                    onClick={() => canSync && void runRemoteAction('sync')}
                                     size="xs"
                                     variant="default"
                                 >
@@ -380,7 +418,7 @@ export function RemoteTemplateSettingsFeature(props: RemoteTemplateSettingsProps
 
                                 <Button
                                     color="teal"
-                                    disabled={isBusy || !hasUnsavedChanges}
+                                    disabled={!canSave}
                                     leftSection={<PiFloppyDisk size={16} />}
                                     loading={isSaving}
                                     onClick={handleSaveRemote}
