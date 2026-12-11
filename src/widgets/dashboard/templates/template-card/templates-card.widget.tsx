@@ -1,9 +1,10 @@
-import { CopyButton, Menu } from '@mantine/core'
+import { getRemoteStatusMeta } from '@features/dashboard/subscription-templates/remote-template-settings'
+import { Badge, CopyButton, Menu } from '@mantine/core'
 import { GetSubscriptionTemplatesCommand } from '@remnawave/backend-contract'
 import { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PiCheck, PiCopy, PiPencil, PiTrashDuotone } from 'react-icons/pi'
-import { TbTags } from 'react-icons/tb'
+import { TbCloudDownload, TbTags } from 'react-icons/tb'
 import { generatePath, useNavigate } from 'react-router'
 
 import { showModal } from '@shared/_modals/show-modal'
@@ -40,6 +41,21 @@ export function TemplatesCardWidget(props: IProps) {
             })
         )
 
+    const remoteBadge = template.remoteSource ? (
+        <Badge
+            color={
+                template.remoteStatus
+                    ? getRemoteStatusMeta(template.remoteStatus.status).color
+                    : 'cyan'
+            }
+            leftSection={<TbCloudDownload size={12} />}
+            size="sm"
+            variant="light"
+        >
+            {t('remote-template.card-badge')}
+        </Badge>
+    ) : undefined
+
     return (
         <WithDndSortable
             disableReordering={disableReordering}
@@ -55,7 +71,11 @@ export function TemplatesCardWidget(props: IProps) {
                     <EntityCardShared.Icon highlight={template.name === 'Default'}>
                         {themeLogo}
                     </EntityCardShared.Icon>
-                    <EntityCardShared.Content tags={template.tags} title={template.name} />
+                    <EntityCardShared.Content
+                        badges={remoteBadge}
+                        tags={template.tags}
+                        title={template.name}
+                    />
                 </EntityCardShared.Header>
 
                 <EntityCardShared.Actions>
