@@ -18,6 +18,7 @@ import {
     UpdateSubscriptionTemplateCommand
 } from '@remnawave/backend-contract'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { reconcileXrayJsonEditorContent } from '@widgets/dashboard/templates/subscription-template-editor/utils/reconcile-xray-json-editor-content'
 import { TemplatesCardWidget } from '@widgets/dashboard/templates/template-card/templates-card.widget'
 import i18next from 'i18next'
 import assert from 'node:assert/strict'
@@ -495,5 +496,64 @@ describe('Remote template editor state transitions', () => {
                 .canSync,
             false
         )
+    })
+})
+
+describe('XRAY_JSON Monaco content reconciliation', () => {
+    const saved = '{ "outbounds": [] }'
+    const updated = '{ "outbounds": [{ "protocol": "freedom" }] }'
+    const draft = '{ "outbounds": [{ "protocol":'
+
+    it('preserves invalid or incomplete manual JSON through consecutive polls', () => {
+        const first = reconcileXrayJsonEditorContent(
+            { savedText: saved, isRemoteMode: false },
+            draft,
+            updated,
+            false
+        )
+        assert.equal(first.value, draft)
+
+        const second = reconcileXrayJsonEditorContent(first.state, first.value, saved, false)
+        assert.equal(second.value, draft)
+    })
+
+    it('refreshes pristine manual JSON and accepts a saved draft with normalized JSON', () => {
+        const initial = { savedText: saved, isRemoteMode: false }
+        assert.equal(reconcileXrayJsonEditorContent(initial, saved, updated, false).value, updated)
+
+        const submitted = '{"outbounds":[{"tag":"new","protocol":"freedom"}]}'
+        const normalized = '{ "outbounds": [{ "protocol": "freedom", "tag": "new" }] }'
+        const confirmed = reconcileXrayJsonEditorContent(initial, submitted, normalized, false)
+        assert.equal(confirmed.value, normalized)
+        assert.equal(
+            reconcileXrayJsonEditorContent(confirmed.state, confirmed.value, updated, false).value,
+            updated
+        )
+    })
+
+    it('shows the latest Remote URL JSON and restores a separate manual draft on mode exit', () => {
+        const remote = reconcileXrayJsonEditorContent(
+            { savedText: saved, isRemoteMode: false },
+            draft,
+            saved,
+            true
+        )
+        assert.equal(remote.value, saved)
+
+        const polled = reconcileXrayJsonEditorContent(remote.state, remote.value, updated, true)
+        assert.equal(polled.value, updated)
+
+        const manual = reconcileXrayJsonEditorContent(polled.state, polled.value, updated, false)
+        assert.equal(manual.value, draft)
+    })
+
+    it('uses the fetched JSON when returning to Manual Editor without a draft', () => {
+        const manual = reconcileXrayJsonEditorContent(
+            { savedText: saved, isRemoteMode: true },
+            saved,
+            updated,
+            false
+        )
+        assert.equal(manual.value, updated)
     })
 })

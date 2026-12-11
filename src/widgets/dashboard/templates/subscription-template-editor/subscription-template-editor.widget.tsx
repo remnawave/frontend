@@ -25,6 +25,7 @@ import { preventBackScroll } from '@shared/utils/misc'
 import { setupSuggestWidget } from '@shared/utils/setup-monaco/setup-suggest-monaco'
 
 import styles from './SubscriptionTemplateEditor.module.css'
+import { reconcileXrayJsonEditorContent } from './utils/reconcile-xray-json-editor-content'
 import { configureMonaco, getTemplateModelPath } from './utils/setup-template-monaco'
 
 interface Props {
@@ -45,8 +46,8 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
     if (remoteEditor.draft !== remoteDraft) {
         setRemoteDraft(remoteEditor.draft)
     }
-    const isRemoteMode =
-        template.templateType === SUBSCRIPTION_TEMPLATE_TYPE.XRAY_JSON && remoteEditor.isRemoteMode
+    const isXrayJson = template.templateType === SUBSCRIPTION_TEMPLATE_TYPE.XRAY_JSON
+    const isRemoteMode = isXrayJson && remoteEditor.isRemoteMode
 
     const { isFullscreen, toggle: toggleFullscreen } = usePseudoFullscreen()
     const {
@@ -58,7 +59,6 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
     })
 
     const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
-    const monacoRef = useRef<Monaco | null>(null)
 
     const getConfig = () => {
         if (editorType === 'yaml') {
@@ -71,21 +71,39 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
 
     const serializedConfig = getConfig() || ''
 
-    // Reset any unsaved manual edits when switching into read-only Remote URL mode
+    const contentState = useRef<Parameters<typeof reconcileXrayJsonEditorContent>[0]>({
+        isRemoteMode,
+        savedText: serializedConfig
+    })
+
     useEffect(() => {
-        if (!isRemoteMode || !editorRef.current) return
-        if (editorRef.current.getValue() !== serializedConfig) {
-            editorRef.current.setValue(serializedConfig)
+        if (!isXrayJson) return
+        const editor = editorRef.current
+        if (!editor) {
+            contentState.current = { isRemoteMode, savedText: serializedConfig }
+            return
         }
-    }, [isRemoteMode, serializedConfig])
+
+        const currentText = editor.getValue()
+        const { state, value } = reconcileXrayJsonEditorContent(
+            contentState.current,
+            currentText,
+            serializedConfig,
+            isRemoteMode
+        )
+        contentState.current = state
+        if (value !== currentText) editor.setValue(value)
+    }, [isRemoteMode, isXrayJson, serializedConfig])
 
     const handleEditorWillMount = (monaco: Monaco) => {
         configureMonaco(monaco, editorType, hosts, template.templateType)
     }
 
-    const handleEditorDidMount = (editor: editor.IStandaloneCodeEditor, monaco: Monaco) => {
+    const handleEditorDidMount = (editor: editor.IStandaloneCodeEditor) => {
         editorRef.current = editor
-        monacoRef.current = monaco
+        if (isXrayJson && editor.getValue() !== contentState.current.savedText) {
+            editor.setValue(contentState.current.savedText)
+        }
 
         setupSuggestWidget(editor)
     }
@@ -134,6 +152,7 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
                     beforeMount={handleEditorWillMount}
                     className={styles.monacoEditor}
                     defaultLanguage={editorType}
+                    defaultValue={isXrayJson ? serializedConfig : undefined}
                     onMount={handleEditorDidMount}
                     options={{
                         readOnly: isRemoteMode,
@@ -145,7 +164,7 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
                         }
                     }}
                     path={getTemplateModelPath(template.templateType)}
-                    value={serializedConfig}
+                    value={isXrayJson ? undefined : serializedConfig}
                 />
             </Paper>
 
