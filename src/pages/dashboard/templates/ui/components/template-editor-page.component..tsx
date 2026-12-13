@@ -59,6 +59,7 @@ export const TemplateEditorPageComponent = (props: Props) => {
             <SubscriptionTemplateEditorWidget
                 editorType={editorType}
                 hosts={hosts}
+                key={template.uuid}
                 template={template}
             />
         </Page>

@@ -17,6 +17,7 @@ export function useViewportFillHeight(options: IOptions = {}) {
     } = options
 
     const containerRef = useRef<HTMLDivElement>(null)
+    const headerRef = useRef<HTMLDivElement>(null)
     const footerRef = useRef<HTMLDivElement>(null)
 
     useLayoutEffect(() => {
@@ -39,19 +40,22 @@ export function useViewportFillHeight(options: IOptions = {}) {
 
         updateHeight()
 
-        const footerObserver = new ResizeObserver(updateHeight)
+        const observer = new ResizeObserver(updateHeight)
 
+        if (headerRef.current) {
+            observer.observe(headerRef.current)
+        }
         if (footerRef.current) {
-            footerObserver.observe(footerRef.current)
+            observer.observe(footerRef.current)
         }
 
         window.addEventListener('resize', updateHeight)
 
         return () => {
-            footerObserver.disconnect()
+            observer.disconnect()
             window.removeEventListener('resize', updateHeight)
         }
     }, [bottomGap, enabled, minHeight])
 
-    return { containerRef, footerRef }
+    return { containerRef, footerRef, headerRef }
 }

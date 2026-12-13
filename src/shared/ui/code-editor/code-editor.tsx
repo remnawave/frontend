@@ -93,7 +93,11 @@ export function CodeEditor(props: Props) {
                 label: REPAIR_LABEL,
                 contextMenuGroupId: '1_modification',
                 contextMenuOrder: 1.32,
+                precondition: '!editorReadonly',
                 run: (target) => {
+                    if (target.getOption(monaco.editor.EditorOption.readOnly)) {
+                        return
+                    }
                     const result = repairJsonInEditor(target as editor.IStandaloneCodeEditor)
 
                     notifications.show({

@@ -4,6 +4,7 @@ import {
     DeleteSubscriptionTemplateCommand,
     ReorderSubscriptionTemplateCommand,
     SetSubscriptionTemplateTagsCommand,
+    SyncSubscriptionTemplateCommand,
     UpdateSubscriptionTemplateCommand
 } from '@remnawave/backend-contract'
 
@@ -106,6 +107,23 @@ export const useSetSubscriptionTemplatesTags = createMutationHook({
         onError: (error) => {
             notifications.show({
                 title: 'Update tags',
+                message:
+                    error instanceof Error ? error.message : `Request failed with unknown error.`,
+                color: 'red'
+            })
+        }
+    }
+})
+
+export const useSyncSubscriptionTemplate = createMutationHook({
+    endpoint: SyncSubscriptionTemplateCommand.TSQ_url,
+    routeParamsSchema: SyncSubscriptionTemplateCommand.RequestParamSchema,
+    responseSchema: SyncSubscriptionTemplateCommand.ResponseSchema,
+    requestMethod: SyncSubscriptionTemplateCommand.endpointDetails.REQUEST_METHOD,
+    rMutationParams: {
+        onError: (error) => {
+            notifications.show({
+                title: 'Synchronize Remote Template',
                 message:
                     error instanceof Error ? error.message : `Request failed with unknown error.`,
                 color: 'red'
