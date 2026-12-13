@@ -11,8 +11,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { queryClient } from '@shared/api'
-import { QueryKeys } from '@shared/api/hooks/keys-factory'
-import { useCreateSnippet } from '@shared/api/hooks/snippets/snippets.mutation.hooks'
+import { SnippetCatalog, snippetCatalogs } from '@shared/api/hooks/snippets/snippet-catalogs'
 import { useModalEscapeGuard, usePseudoFullscreen } from '@shared/hooks'
 import { CodeEditor, editorClasses, EditorFooter, EditorStatusBar } from '@shared/ui/code-editor'
 import { fullscreenClasses, FullscreenToggleButton } from '@shared/ui/fullscreen-toggle-button'
@@ -22,8 +21,9 @@ import classes from './Snippets.module.css'
 
 export const CREATE_SNIPPET_MODAL_ID = 'create-snippet-modal'
 
-export const CreateSnippetModal = () => {
+export const CreateSnippetModal = ({ catalog = 'node' }: { catalog?: SnippetCatalog }) => {
     const { t, i18n } = useTranslation()
+    const { useCreate, queryKey } = snippetCatalogs[catalog]
 
     const monaco = useMonaco()
     const { isFullscreen, toggle: toggleFullscreen } = usePseudoFullscreen()
@@ -48,10 +48,10 @@ export const CreateSnippetModal = () => {
         MonacoSetupSnippetsFeature.setup(i18n.language)
     }, [i18n.language, monaco])
 
-    const { mutate: createSnippet, isPending: isCreating } = useCreateSnippet({
+    const { mutate: createSnippet, isPending: isCreating } = useCreate({
         mutationFns: {
             onSuccess: () => {
-                queryClient.refetchQueries({ queryKey: QueryKeys.snippets.getSnippets.queryKey })
+                queryClient.refetchQueries({ queryKey })
 
                 modals.close(CREATE_SNIPPET_MODAL_ID)
             }

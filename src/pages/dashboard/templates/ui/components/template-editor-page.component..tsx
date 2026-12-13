@@ -4,6 +4,7 @@ import { SubscriptionTemplateEditorWidget } from '@widgets/dashboard/templates/s
 import { TbArrowBackUp } from 'react-icons/tb'
 import { useNavigate } from 'react-router'
 
+import { SnippetsActionIcon } from '@shared/_modals/snippets/snippets-action-icon'
 import { HelpActionIconShared } from '@shared/_modals/universal'
 import { ROUTES } from '@shared/constants'
 import { Page, PageHeaderShared } from '@shared/ui'
@@ -20,11 +21,7 @@ export const TemplateEditorPageComponent = (props: Props) => {
     const { editorType, hosts, template, title } = props
     const navigate = useNavigate()
 
-    let isHelpDrawerVisible = false
-
-    if (template.templateType === 'XRAY_JSON') {
-        isHelpDrawerVisible = true
-    }
+    const isXrayJson = template.templateType === 'XRAY_JSON'
 
     return (
         <Page title={title}>
@@ -32,9 +29,11 @@ export const TemplateEditorPageComponent = (props: Props) => {
                 actions={
                     <Group>
                         <HelpActionIconShared
-                            hidden={!isHelpDrawerVisible}
+                            hidden={!isXrayJson}
                             screen="EDITOR_TEMPLATES_XRAY_JSON"
                         />
+
+                        {isXrayJson && <SnippetsActionIcon catalog="client" />}
 
                         <ActionIcon
                             color="gray"

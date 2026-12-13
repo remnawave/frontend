@@ -11,6 +11,7 @@ import consola from 'consola'
 import { app } from 'src/config'
 
 import { registerJsonSchema } from '@shared/utils/monaco/json-schema-registry'
+import { xraySnippetReference } from '@shared/utils/monaco/xray-snippet-reference'
 
 interface ISchemaNode {
     allOf?: ISchemaNode[]
@@ -215,8 +216,6 @@ export const MonacoSetupFeature = {
         snippets: GetSnippetsCommand.Response['response']['snippets']
     ) => {
         try {
-            const snippetNames = snippets.map((s) => s.name)
-
             let { jsonSchemaUrl } = app.configEditor
             switch (currentLanguage) {
                 case 'zh':
@@ -229,25 +228,10 @@ export const MonacoSetupFeature = {
             const response = await axios.get(jsonSchemaUrl)
             const schema = response.data
 
-            const snippetDescriptions = snippets.map((snippet) => {
-                const snippetJson = JSON.stringify(snippet.snippet, null, 1)
-
-                return ['', '```json', snippetJson.slice(2, -2), '```', '', '---', ''].join('\n')
-            })
-
             const snippetSchema = {
-                name: 'snippet',
-                title: 'Remnawave Snippets',
+                ...xraySnippetReference(snippets),
                 markdownDescription:
-                    'Create your own snippets to quickly configure your **Outbounds** or **Rules**. \n\n\nReference them here, Remnawave will handle the rest.',
-                type: 'string',
-                enum: snippetNames,
-                markdownEnumDescriptions: snippetDescriptions,
-                minLength: 2,
-                maxLength: 255,
-                pattern: '^[A-Za-z0-9_ -]+(/[A-Za-z0-9_ -]+)*$',
-                patternErrorMessage:
-                    'Snippet name can only contain letters, numbers, spaces, _ and -. Use / to nest, but not at the start or end and never doubled.'
+                    'Create your own snippets to quickly configure your **Outbounds** or **Rules**. \n\n\nReference them here, Remnawave will handle the rest.'
             }
 
             const rootSnippetsSchema = {

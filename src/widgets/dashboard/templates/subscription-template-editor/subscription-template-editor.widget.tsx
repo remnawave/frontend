@@ -2,13 +2,14 @@ import type { editor } from 'monaco-editor'
 
 import { TemplateEditorActionsFeature } from '@features/dashboard/subscription-templates/template-editor-actions'
 import { Box, Paper } from '@mantine/core'
-import { Monaco } from '@monaco-editor/react'
+import { useMonaco } from '@monaco-editor/react'
 import 'monaco-yaml/yaml.worker.js'
 import { GetHostsCommand, GetSubscriptionTemplateCommand } from '@remnawave/backend-contract'
 import { decode } from '@stablelib/base64'
 import clsx from 'clsx'
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
+import { useGetClientXraySnippets } from '@shared/api/hooks/snippets/snippets.query.hooks'
 import { usePseudoFullscreen, useViewportFillHeight } from '@shared/hooks'
 import { fullscreenClasses, FullscreenToggleButton } from '@shared/ui'
 import { CodeEditor, editorClasses, EditorFooter } from '@shared/ui/code-editor'
@@ -33,7 +34,12 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
     })
 
     const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
-    const monacoRef = useRef<Monaco | null>(null)
+    const monaco = useMonaco()
+    const isXrayJson = template.templateType === 'XRAY_JSON'
+    const { data: clientSnippets } = useGetClientXraySnippets({
+        rQueryParams: { enabled: isXrayJson }
+    })
+    const snippets = isXrayJson ? clientSnippets?.snippets : undefined
 
     const getConfig = () => {
         if (editorType === 'yaml') {
@@ -41,16 +47,21 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
                 ? new TextDecoder().decode(decode(template.encodedTemplateYaml))
                 : ''
         }
-        return JSON.stringify(template.templateJson, null, 2)
+        const config = template.templateJson
+        if (isXrayJson && config && typeof config === 'object' && 'snippets' in config) {
+            // JSONB does not preserve key order. Keep the global references first in the editor.
+            const { snippets, ...rest } = config
+            return JSON.stringify({ snippets, ...rest }, null, 2)
+        }
+        return JSON.stringify(config, null, 2)
     }
 
-    const handleEditorWillMount = (monaco: Monaco) => {
-        configureMonaco(monaco, editorType, hosts, template.templateType)
-    }
+    useEffect(() => {
+        if (monaco) void configureMonaco(monaco, editorType, hosts, template.templateType, snippets)
+    }, [monaco, editorType, hosts, template.templateType, snippets])
 
-    const handleEditorDidMount = (editor: editor.IStandaloneCodeEditor, monaco: Monaco) => {
+    const handleEditorDidMount = (editor: editor.IStandaloneCodeEditor) => {
         editorRef.current = editor
-        monacoRef.current = monaco
 
         setupSuggestWidget(editor)
     }
@@ -88,12 +99,12 @@ export function SubscriptionTemplateEditorWidget(props: Props) {
                 )}
 
                 <CodeEditor
-                    beforeMount={handleEditorWillMount}
                     className={styles.monacoEditor}
                     defaultLanguage={editorType}
                     onMount={handleEditorDidMount}
                     options={{
                         renderValidationDecorations: 'on',
+                        ...(isXrayJson && { wordBasedSuggestions: 'off' }),
                         quickSuggestions: {
                             strings: true,
                             comments: true,
